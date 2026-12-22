@@ -60,44 +60,55 @@ export default function ScheduleModal({ title, initial, sheet, canSaveSched, can
         <h3 id="modal-title">{title}</h3>
 
         <label className="field-label" htmlFor="label">
-          Label
+          Nama lampu
         </label>
-        <input id="label" value={label} maxLength={40} onChange={(e) => setLabel(e.target.value)} />
+        <input id="label" value={label} maxLength={40} placeholder="Contoh: Teras depan" onChange={(e) => setLabel(e.target.value)} />
 
-        <label className="check">
-          <input type="checkbox" checked={en} onChange={(e) => setEn(e.target.checked)} />
-          Jadwal aktif
-        </label>
-
-        <div className="times">
-          <div>
-            <label className="field-label" htmlFor="on">
-              Nyala
-            </label>
-            <input id="on" type="time" value={on} disabled={!en} onChange={(e) => setOn(e.target.value)} required />
-          </div>
-          <div>
-            <label className="field-label" htmlFor="off">
-              Mati
-            </label>
-            <input id="off" type="time" value={off} disabled={!en} onChange={(e) => setOff(e.target.value)} required />
-          </div>
+        <p className="field-label">Jadwal otomatis</p>
+        <div className="choice" role="radiogroup" aria-label="Jadwal otomatis">
+          <button type="button" role="radio" aria-checked={en} className={en ? "selected" : ""} onClick={() => setEn(true)}>
+            Pakai jadwal
+          </button>
+          <button type="button" role="radio" aria-checked={!en} className={!en ? "selected" : ""} onClick={() => setEn(false)}>
+            Tidak pakai
+          </button>
         </div>
 
-        {crossesMidnight && <p className="muted small">Melewati tengah malam: mati keesokan harinya.</p>}
-        {sameTime && <p className="error small">Jam nyala dan mati sama, jadwal dianggap nonaktif.</p>}
-        {blockedSched && <p className="error small">Node offline atau broker terputus. Jadwal belum bisa dikirim.</p>}
-        {labelDirty && !canSaveLabel && <p className="error small">Sheet tidak tersedia, label belum bisa disimpan.</p>}
-        <p className="muted small">
-          Perintah manual tetap berlaku sampai batas jadwal berikutnya.
-        </p>
+        {en && (
+          <div className="times">
+            <div>
+              <label className="field-label" htmlFor="on">
+                Jam menyala
+              </label>
+              <input id="on" type="time" value={on} onChange={(e) => setOn(e.target.value)} required />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="off">
+                Jam mati
+              </label>
+              <input id="off" type="time" value={off} onChange={(e) => setOff(e.target.value)} required />
+            </div>
+          </div>
+        )}
+
+        {en && timesValid && !sameTime && (
+          <p className="explain">
+            Setiap hari lampu menyala jam <b>{on}</b> dan mati jam <b>{off}</b>
+            {crossesMidnight ? " keesokan paginya" : ""}.
+          </p>
+        )}
+        {!en && <p className="explain">Lampu hanya menyala dan mati kalau tombolnya ditekan.</p>}
+        {sameTime && <p className="error">Jam menyala dan jam mati tidak boleh sama.</p>}
+        {blockedSched && <p className="error">Lampu sedang tidak terhubung, jadwal belum bisa disimpan.</p>}
+        {labelDirty && !canSaveLabel && <p className="error">Nama lampu belum bisa disimpan saat ini.</p>}
+        {labelDirty && canSaveLabel && !labelValid && <p className="error">Nama lampu tidak boleh kosong.</p>}
 
         <div className="modal-actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
-            Batal
-          </button>
-          <button type="submit" className="btn primary" disabled={!canSubmit}>
+          <button type="submit" className="btn big primary" disabled={!canSubmit}>
             {busy ? "Menyimpan…" : "Simpan"}
+          </button>
+          <button type="button" className="btn big" onClick={onClose}>
+            Batal
           </button>
         </div>
       </form>

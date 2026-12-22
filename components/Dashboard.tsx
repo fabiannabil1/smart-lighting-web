@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useMqtt, type ConnStatus, type MqttCred } from "@/lib/mqtt";
+import { useMqtt, type MqttCred } from "@/lib/mqtt";
 import {
   CHANNELS,
   NODE_IDS,
@@ -18,20 +18,13 @@ const PENDING_TIMEOUT_MS = 5000;
 
 type Toast = { id: number; kind: "info" | "warn" | "error"; text: string };
 
-const CONN_LABEL: Record<ConnStatus, string> = {
-  connecting: "Menghubungkan…",
-  connected: "Terhubung",
-  reconnecting: "Menghubungkan ulang…",
-  offline: "Terputus",
-};
-
 function nodeName(id: string) {
-  return `Node ${Number(id.replace(/\D/g, "")) || id}`;
+  return `Kelompok Lampu ${Number(id.replace(/\D/g, "")) || id}`;
 }
 
 function Bulb() {
   return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true">
       <path
         d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z"
         fill="currentColor"
@@ -47,7 +40,7 @@ function Bulb() {
 
 function ClockIcon() {
   return (
-    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
       <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
       <path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
@@ -80,6 +73,8 @@ export default function Dashboard() {
   const [editing, setEditing] = useState<{ id: string; ch: number } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [confirmAllOff, setConfirmAllOff] = useState(false);
+  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const { status, live, publish, onState } = useMqtt(cred);
@@ -88,7 +83,7 @@ export default function Dashboard() {
   const toast = useCallback((kind: Toast["kind"], text: string) => {
     const id = Date.now() + Math.random();
     setToasts((t) => (t.some((x) => x.text === text) ? t : [...t, { id, kind, text }]));
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "info" ? 3500 : 7000);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "info" ? 5000 : 9000);
   }, []);
 
   // Muat halaman: config dari Sheet dan kredensial MQTT secara paralel.
@@ -117,20 +112,24 @@ export default function Dashboard() {
 
   useEffect(() => {
     const t = timers.current;
-    return () => Object.values(t).forEach(clearTimeout);
+    return () => {
+      Object.values(t).forEach(clearTimeout);
+      if (confirmTimer.current) clearTimeout(confirmTimer.current);
+    };
   }, []);
 
-  async function toggle(id: string, ch: number) {
+  // Kirim ON/OFF eksplisit (bukan TOGGLE) agar tombol selalu melakukan apa yang tertulis.
+  async function setLamp(id: string, ch: number, want: "ON" | "OFF") {
     const key = chKey(id, ch);
     if (pending[key]) return;
     setPending((p) => ({ ...p, [key]: true }));
     setFailed((f) => ({ ...f, [key]: false }));
     try {
-      await publish(topics.set(id, ch), "TOGGLE", { qos: 1, retain: false });
+      await publish(topics.set(id, ch), want, { qos: 1, retain: false });
     } catch (e) {
       setPending((p) => ({ ...p, [key]: false }));
       setFailed((f) => ({ ...f, [key]: true }));
-      toast("error", (e as Error).message);
+      toast("error", "Perintah tidak terkirim. Periksa internet lalu coba lagi.");
       return;
     }
     timers.current[key] = setTimeout(() => {
@@ -143,9 +142,31 @@ export default function Dashboard() {
     fetch("/api/log", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ device_id: id, ch, event: "toggle", value: before ? `from ${before}` : "" }),
+      body: JSON.stringify({ device_id: id, ch, event: want === "ON" ? "on" : "off", value: before ? `from ${before}` : "" }),
       keepalive: true,
     }).catch(() => undefined);
+  }
+
+  function lampsOn() {
+    const out: { id: string; ch: number }[] = [];
+    for (const id of NODE_IDS)
+      for (const ch of CHANNELS) if (live.state[chKey(id, ch)] === "ON" && live.online[id] === true) out.push({ id, ch });
+    return out;
+  }
+
+  // Dua langkah: tekan sekali untuk minta konfirmasi, tekan lagi untuk menjalankan.
+  function allOff() {
+    if (!confirmAllOff) {
+      setConfirmAllOff(true);
+      if (confirmTimer.current) clearTimeout(confirmTimer.current);
+      confirmTimer.current = setTimeout(() => setConfirmAllOff(false), 5000);
+      return;
+    }
+    if (confirmTimer.current) clearTimeout(confirmTimer.current);
+    setConfirmAllOff(false);
+    const list = lampsOn();
+    list.forEach(({ id, ch }) => void setLamp(id, ch, "OFF"));
+    if (list.length) toast("info", `Mematikan ${list.length} lampu…`);
   }
 
   async function saveModal(id: string, ch: number, r: ModalResult) {
@@ -218,29 +239,28 @@ export default function Dashboard() {
   return (
     <div className="shell">
       <header className="topbar">
-        <div>
-          <h1>Lampu Rumah</h1>
-          <p className="subtitle">
-            {onCount === 0 ? "Semua lampu mati" : `${onCount} lampu menyala`}
-          </p>
-        </div>
-        <div className="topbar-actions">
-          <span className={`conn conn-${status}`}>
-            <span className="dot" />
-            {CONN_LABEL[status]}
-          </span>
-          <button className="btn ghost" onClick={syncFromSheet} disabled={!connected || syncing} title="Ambil ulang jadwal dari Google Sheet">
-            {syncing ? "Memperbarui…" : "Perbarui jadwal"}
+        <h1>Lampu Rumah</h1>
+        <p className="summary">
+          {onCount === 0 ? "Semua lampu sedang mati" : `${onCount} lampu sedang menyala`}
+        </p>
+        {onCount > 0 && (
+          <button className={`btn big ${confirmAllOff ? "danger" : "dark"}`} onClick={allOff} disabled={!connected}>
+            {confirmAllOff ? "Yakin? Tekan sekali lagi" : "Matikan semua lampu"}
           </button>
-          <button className="btn ghost" onClick={logout}>
-            Keluar
-          </button>
-        </div>
+        )}
       </header>
+
+      {status !== "connected" && (
+        <p className={`banner ${status === "offline" ? "err" : "warn"}`} role="status">
+          {status === "offline"
+            ? "Aplikasi tidak terhubung ke lampu. Periksa internet HP, lalu tunggu sebentar."
+            : "Sedang menghubungkan ke lampu, mohon tunggu…"}
+        </p>
+      )}
 
       {configError && (
         <p className="banner warn">
-          Nama lampu dan jadwal dari Google Sheet belum bisa dimuat. Lampu tetap bisa dinyalakan dan dimatikan.
+          Nama lampu dan jadwal belum bisa dimuat. Lampu tetap bisa dinyalakan dan dimatikan.
         </p>
       )}
 
@@ -252,10 +272,7 @@ export default function Dashboard() {
             <section key={id} className={`card ${online ? "" : "is-offline"} ${anyOn ? "has-on" : ""}`}>
               <div className="card-head">
                 <h2>{nodeName(id)}</h2>
-                <span className={`status ${online ? "ok" : "off"}`}>
-                  <span className="dot" />
-                  {online ? "Online" : "Offline"}
-                </span>
+                {!online && <span className="status off">Tidak terhubung</span>}
               </div>
 
               <div className="lamps">
@@ -268,43 +285,38 @@ export default function Dashboard() {
                   const outOfSync = !!config && connected && !schedEqual(brokerSched, cfg);
                   const label = cfg?.label || `Lampu ${ch}`;
                   const hasSched = !!shown?.en && shown.on !== shown.off;
+                  const busy = !!pending[key];
+                  const canPress = online && connected && !busy;
+
+                  let stateText = isOn ? "Menyala" : "Mati";
+                  if (!online) stateText = "Tidak terhubung";
+                  else if (busy) stateText = isOn ? "Sedang mematikan…" : "Sedang menyalakan…";
+                  else if (failed[key]) stateText = "Tidak merespons";
+
                   return (
-                    <div key={ch} className={`lamp ${isOn ? "on" : ""}`}>
-                      <span className="bulb">
-                        <Bulb />
-                      </span>
-                      <div className="lamp-text">
-                        <span className="lamp-label">{label}</span>
-                        <span className="lamp-sub">
-                          {failed[key] ? (
-                            <span className="note err">Tidak merespons</span>
-                          ) : outOfSync ? (
-                            <span className="note warn">Jadwal belum sinkron</span>
-                          ) : (
-                            <>
-                              {!online ? "Tidak tersedia" : isOn ? "Menyala" : "Mati"}
-                              {hasSched && ` · ${shown!.on}–${shown!.off}`}
-                            </>
-                          )}
+                    <div key={ch} className={`lamp ${isOn ? "on" : ""} ${failed[key] ? "failed" : ""}`}>
+                      <button
+                        className={`lamp-main ${busy ? "pending" : ""}`}
+                        aria-pressed={isOn}
+                        aria-label={`${label}, sekarang ${isOn ? "menyala" : "mati"}. Tekan untuk ${isOn ? "mematikan" : "menyalakan"}.`}
+                        disabled={!canPress}
+                        onClick={() => setLamp(id, ch, isOn ? "OFF" : "ON")}
+                      >
+                        <span className="bulb">
+                          <Bulb />
                         </span>
-                      </div>
-                      <button
-                        className="icon-btn"
-                        onClick={() => setEditing({ id, ch })}
-                        aria-label={`Atur jadwal ${label}`}
-                        title="Atur jadwal"
-                      >
-                        <ClockIcon />
+                        <span className="lamp-label">{label}</span>
+                        <span className="lamp-state">{stateText}</span>
+                        {online && !busy && (
+                          <span className="lamp-hint">Tekan untuk {isOn ? "mematikan" : "menyalakan"}</span>
+                        )}
                       </button>
-                      <button
-                        role="switch"
-                        aria-checked={isOn}
-                        aria-label={`${label} ${isOn ? "menyala" : "mati"}`}
-                        className={`switch ${isOn ? "on" : ""} ${pending[key] ? "pending" : ""}`}
-                        disabled={!online || !connected || pending[key]}
-                        onClick={() => toggle(id, ch)}
-                      >
-                        <span className="knob" />
+                      <button className="lamp-sched" onClick={() => setEditing({ id, ch })} aria-label={`Atur jadwal ${label}`}>
+                        <ClockIcon />
+                        <span>
+                          {hasSched ? `${shown!.on} – ${shown!.off}` : "Atur jadwal"}
+                          {outOfSync && <span className="note warn"> (belum tersimpan)</span>}
+                        </span>
                       </button>
                     </div>
                   );
@@ -314,6 +326,15 @@ export default function Dashboard() {
           );
         })}
       </main>
+
+      <footer className="footer">
+        <button className="btn" onClick={syncFromSheet} disabled={!connected || syncing}>
+          {syncing ? "Memperbarui jadwal…" : "Ambil ulang jadwal dari Sheet"}
+        </button>
+        <button className="btn" onClick={logout}>
+          Keluar dari aplikasi
+        </button>
+      </footer>
 
       {editing && (
         <ScheduleModal
