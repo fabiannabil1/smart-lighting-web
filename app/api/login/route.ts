@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
+import { timingSafeEqual, createHash } from "node:crypto";
 import { createSessionToken, SESSION_COOKIE, sessionCookieOptions } from "@/lib/session";
 import { bad, readJson } from "@/lib/auth";
 
@@ -27,10 +28,21 @@ export async function POST(req: Request) {
 
   const body = await readJson(req);
   const password = typeof body?.password === "string" ? body.password : "";
+  // DASH_PASSWORD (teks biasa) diutamakan; DASH_PASSWORD_HASH (bcrypt) masih didukung.
+  const plain = process.env.DASH_PASSWORD;
   const hash = process.env.DASH_PASSWORD_HASH;
-  if (!hash) return bad("server_not_configured", 500);
+  if (!plain && !hash) return bad("server_not_configured", 500);
 
-  const ok = password.length > 0 && (await bcrypt.compare(password, hash));
+  let ok = false;
+  if (password.length > 0) {
+    if (plain) {
+      const a = createHash("sha256").update(password).digest();
+      const b = createHash("sha256").update(plain).digest();
+      ok = timingSafeEqual(a, b);
+    } else {
+      ok = await bcrypt.compare(password, hash!);
+    }
+  }
   if (!ok) {
     const e = entry && entry.resetAt > now ? entry : { count: 0, resetAt: now + WINDOW_MS };
     e.count += 1;
