@@ -359,6 +359,36 @@ def kerai():
     a.save(ART / "kerai.webp", 84, GRAIN)
 
 
+def kawung():
+    """Latar: motif batik kawung, senada dengan hijau dinding. Menyambung mulus."""
+    a = Art(192, 192, "white")
+    a.rect(0, 0, 192, 192, "#1f6460")
+    for x0, y0, x1, y1 in ((0, 0, 96, 96), (96, 96, 192, 192), (192, 0, 96, 96), (96, 96, 0, 192)):
+        dx, dy = x1 - x0, y1 - y0
+        leaf(a, x0 + dx * .1, y0 + dy * .1, dx * .8, dy * .8, 34, "#296f6a")
+        for side in (-1, 1):
+            ox, oy = -dy / 96 * 5 * side, dx / 96 * 5 * side
+            a.line([x0 + dx * .36 + ox, y0 + dy * .36 + oy], [x0 + dx * .64 + ox, y0 + dy * .64 + oy], 4, "#1f6460")
+    for x, y in ((0, 0), (192, 0), (0, 192), (192, 192), (96, 96), (96, 0), (96, 192), (0, 96), (192, 96)):
+        a.ell(x - 6, y - 6, 12, 12, "#2d7670")
+    a.save(ART / "pola-kawung.webp")
+
+
+def anyaman():
+    """Kartu: anyaman bambu, versi lampu mati dan lampu menyala."""
+    for name, base, strip in (("mati", "#174d4a", "#1c5551"), ("nyala", "#ffe7a6", "#ffdf8f")):
+        a = Art(128, 128, "white")
+        a.rect(0, 0, 128, 128, base)
+        for qx, qy in ((0, 0), (64, 0), (0, 64), (64, 64)):
+            for i in range(3):
+                d = 5 + i * 20
+                if (qx + qy) % 128:
+                    a.rect(qx + d, qy + 3, 14, 58, strip, 5)
+                else:
+                    a.rect(qx + 3, qy + d, 58, 14, strip, 5)
+        a.save(ART / f"pola-anyaman-{name}.webp")
+
+
 def kelapa():
     """Siluet pohon kelapa untuk langit, warnanya diatur lewat CSS mask."""
     a = Art(360, 420)
@@ -395,7 +425,7 @@ def ikon():
         a.save(ICONS / f"{name}.png", None, extra)
 
 
-OTHER = dict(kerai=kerai, kelapa=kelapa, ikon=ikon)
+OTHER = dict(kerai=kerai, kawung=kawung, anyaman=anyaman, kelapa=kelapa, ikon=ikon)
 
 if __name__ == "__main__":
     ART.mkdir(parents=True, exist_ok=True)
