@@ -2,14 +2,14 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Lampu Rumah",
+    name: "Lampu Kos",
     short_name: "Lampu",
-    description: "Kontrol lampu 7 node × 2 channel",
+    description: "Nyalakan dan matikan lampu kos",
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#efe8da",
-    theme_color: "#efe8da",
+    background_color: "#1f6460",
+    theme_color: "#1f6460",
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },

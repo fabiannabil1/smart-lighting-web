@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { jam } from "@/lib/rooms";
 import { RE_TIME, schedEqual, type ChannelConfig, type Sched } from "@/lib/nodes";
 
 export interface ModalResult extends Sched {
@@ -17,11 +18,50 @@ interface Props {
   onSave: (r: ModalResult) => Promise<void>;
 }
 
+/** Geser jam per 15 menit, dibulatkan ke kelipatan 15, berputar di tengah malam. */
+function shift(t: string, dir: 1 | -1) {
+  const [h, m] = t.split(":").map(Number);
+  const q = (h * 60 + m) / 15;
+  const next = ((dir === 1 ? Math.floor(q) + 1 : Math.ceil(q) - 1) * 15 + 1440) % 1440;
+  return `${String(Math.floor(next / 60)).padStart(2, "0")}:${String(next % 60).padStart(2, "0")}`;
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+const HOURS = Array.from({ length: 24 }, (_, i) => two(i));
+const MINUTES = Array.from({ length: 60 }, (_, i) => two(i));
+
+// Pilihan jam sendiri, bukan input type="time", supaya selalu format 24 jam di semua HP.
+function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const [h, m] = value.split(":");
+  return (
+    <div role="group" aria-label={label}>
+      <p className="field-label">{label}</p>
+      <div className="stepper">
+        <button type="button" aria-label={`${label}, mundur 15 menit`} onClick={() => onChange(shift(value, -1))}>
+          −
+        </button>
+        <div className="clock">
+          <select aria-label="Jam" value={h} onChange={(e) => onChange(`${e.target.value}:${m}`)}>
+            {HOURS.map((x) => <option key={x}>{x}</option>)}
+          </select>
+          <span aria-hidden="true">.</span>
+          <select aria-label="Menit" value={m} onChange={(e) => onChange(`${h}:${e.target.value}`)}>
+            {MINUTES.map((x) => <option key={x}>{x}</option>)}
+          </select>
+        </div>
+        <button type="button" aria-label={`${label}, maju 15 menit`} onClick={() => onChange(shift(value, 1))}>
+          +
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function ScheduleModal({ title, initial, sheet, canSaveSched, canSaveLabel, onClose, onSave }: Props) {
   const [label, setLabel] = useState(initial.label);
   const [en, setEn] = useState(initial.en);
-  const [on, setOn] = useState(initial.on);
-  const [off, setOff] = useState(initial.off);
+  const [on, setOn] = useState(RE_TIME.test(initial.on) ? initial.on : "18:00");
+  const [off, setOff] = useState(RE_TIME.test(initial.off) ? initial.off : "05:00");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -31,6 +71,7 @@ export default function ScheduleModal({ title, initial, sheet, canSaveSched, can
   }, [onClose]);
 
   const sched: Sched = { en, on, off };
+  const sameTime = en && on === off;
   const timesValid = RE_TIME.test(on) && RE_TIME.test(off);
   const schedDirty = !schedEqual(sched, initial) || (!!sheet && !schedEqual(sched, sheet));
   const labelDirty = label.trim() !== initial.label;
@@ -38,10 +79,9 @@ export default function ScheduleModal({ title, initial, sheet, canSaveSched, can
 
   const blockedSched = schedDirty && !canSaveSched;
   const blockedLabel = labelDirty && (!canSaveLabel || !labelValid);
-  const canSubmit = (schedDirty || labelDirty) && timesValid && !blockedSched && !blockedLabel && !busy;
+  const canSubmit = (schedDirty || labelDirty) && timesValid && !sameTime && !blockedSched && !blockedLabel && !busy;
 
   const crossesMidnight = en && on > off;
-  const sameTime = en && on === off;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -62,7 +102,7 @@ export default function ScheduleModal({ title, initial, sheet, canSaveSched, can
         <label className="field-label" htmlFor="label">
           Nama lampu
         </label>
-        <input id="label" value={label} maxLength={40} placeholder="Contoh: Teras depan" onChange={(e) => setLabel(e.target.value)} />
+        <input id="label" value={label} maxLength={40} placeholder="Contoh: Lantai 2 tangga" onChange={(e) => setLabel(e.target.value)} />
 
         <p className="field-label">Jadwal otomatis</p>
         <div className="choice" role="radiogroup" aria-label="Jadwal otomatis">
@@ -76,25 +116,15 @@ export default function ScheduleModal({ title, initial, sheet, canSaveSched, can
 
         {en && (
           <div className="times">
-            <div>
-              <label className="field-label" htmlFor="on">
-                Jam menyala
-              </label>
-              <input id="on" type="time" value={on} onChange={(e) => setOn(e.target.value)} required />
-            </div>
-            <div>
-              <label className="field-label" htmlFor="off">
-                Jam mati
-              </label>
-              <input id="off" type="time" value={off} onChange={(e) => setOff(e.target.value)} required />
-            </div>
+            <TimeField label="Jam menyala" value={on} onChange={setOn} />
+            <TimeField label="Jam mati" value={off} onChange={setOff} />
           </div>
         )}
 
         {en && timesValid && !sameTime && (
           <p className="explain">
-            Setiap hari lampu menyala jam <b>{on}</b> dan mati jam <b>{off}</b>
-            {crossesMidnight ? " keesokan paginya" : ""}.
+            Setiap hari lampu menyala jam <b>{jam(on)}</b> dan mati jam <b>{jam(off)}</b>
+            {crossesMidnight ? " besoknya" : ""}.
           </p>
         )}
         {!en && <p className="explain">Lampu hanya menyala dan mati kalau tombolnya ditekan.</p>}
@@ -104,10 +134,10 @@ export default function ScheduleModal({ title, initial, sheet, canSaveSched, can
         {labelDirty && canSaveLabel && !labelValid && <p className="error">Nama lampu tidak boleh kosong.</p>}
 
         <div className="modal-actions">
-          <button type="submit" className="btn big primary" disabled={!canSubmit}>
+          <button type="submit" className="btn primary" disabled={!canSubmit}>
             {busy ? "Menyimpan…" : "Simpan"}
           </button>
-          <button type="button" className="btn big" onClick={onClose}>
+          <button type="button" className="btn plain" onClick={onClose}>
             Batal
           </button>
         </div>

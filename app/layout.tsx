@@ -1,25 +1,29 @@
 import type { Metadata, Viewport } from "next";
+import { Lexend } from "next/font/google";
 import "./globals.css";
 import RegisterSW from "@/components/RegisterSW";
 
+// Lexend dirancang untuk memudahkan membaca, dan angka nolnya polos (tidak bercoret).
+const font = Lexend({ subsets: ["latin"], variable: "--font", display: "swap" });
+
 export const metadata: Metadata = {
-  title: "Lampu Rumah",
-  description: "Kontrol lampu 7 node × 2 channel",
+  title: "Lampu Kos",
+  description: "Nyalakan dan matikan lampu kos",
   robots: { index: false, follow: false },
-  applicationName: "Lampu Rumah",
-  icons: { apple: "/icons/apple-touch-icon.png" },
+  applicationName: "Lampu Kos",
+  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
   appleWebApp: { capable: true, title: "Lampu", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#efe8da",
+  themeColor: "#1f6460",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id">
+    <html lang="id" className={font.variable}>
       <body>
         {children}
         <RegisterSW />

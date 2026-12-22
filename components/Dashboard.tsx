@@ -12,40 +12,14 @@ import {
   type ChannelConfig,
   type Sched,
 } from "@/lib/nodes";
+import { LAMPS, areaOf, isDefaultLabel, jam, lampName } from "@/lib/rooms";
+import Page from "./Page";
 import ScheduleModal, { type ModalResult } from "./ScheduleModal";
+import Spot from "./Spot";
 
 const PENDING_TIMEOUT_MS = 5000;
 
 type Toast = { id: number; kind: "info" | "warn" | "error"; text: string };
-
-function nodeName(id: string) {
-  return `Kelompok Lampu ${Number(id.replace(/\D/g, "")) || id}`;
-}
-
-function Bulb() {
-  return (
-    <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true">
-      <path
-        d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z"
-        fill="currentColor"
-        fillOpacity="0.18"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function ClockIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-      <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 async function api<T = { ok: boolean; error?: string }>(path: string, init?: RequestInit) {
   const res = await fetch(path, {
@@ -73,6 +47,7 @@ export default function Dashboard() {
   const [editing, setEditing] = useState<{ id: string; ch: number } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [tab, setTab] = useState<"lampu" | "jadwal">("lampu");
   const [confirmAllOff, setConfirmAllOff] = useState(false);
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -126,7 +101,7 @@ export default function Dashboard() {
     setFailed((f) => ({ ...f, [key]: false }));
     try {
       await publish(topics.set(id, ch), want, { qos: 1, retain: false });
-    } catch (e) {
+    } catch {
       setPending((p) => ({ ...p, [key]: false }));
       setFailed((f) => ({ ...f, [key]: true }));
       toast("error", "Perintah tidak terkirim. Periksa internet lalu coba lagi.");
@@ -174,13 +149,13 @@ export default function Dashboard() {
     const current = config?.[key];
     const sched: Sched = { en: r.en, on: r.on, off: r.off };
     const schedChanged = !schedEqual(live.sched[key], sched) || !schedEqual(current, sched);
-    const labelChanged = r.label !== (current?.label ?? "");
+    const labelChanged = r.label !== "" && r.label !== current?.label;
 
     if (schedChanged) {
       try {
         await publish(topics.sched(id, ch), schedPayload(sched), { qos: 1, retain: true });
-      } catch (e) {
-        toast("error", `Jadwal tidak terkirim: ${(e as Error).message}`);
+      } catch {
+        toast("error", "Jadwal belum tersimpan. Periksa internet lalu coba lagi.");
         return false;
       }
       try {
@@ -188,7 +163,7 @@ export default function Dashboard() {
         setConfig((c) => (c ? { ...c, [key]: { ...(c[key] ?? { label: key }), ...sched } } : c));
         toast("info", "Jadwal tersimpan.");
       } catch {
-        toast("warn", "Jadwal tersimpan di perangkat, tapi gagal backup ke Sheet.");
+        toast("warn", "Jadwal sudah masuk ke lampu, tapi salinannya di Google Sheet gagal disimpan.");
       }
     }
 
@@ -196,9 +171,9 @@ export default function Dashboard() {
       try {
         await api("/api/label", { method: "POST", body: JSON.stringify({ device_id: id, ch, label: r.label }) });
         setConfig((c) => (c ? { ...c, [key]: { ...(c[key] ?? sched), label: r.label } } : c));
-        if (!schedChanged) toast("info", "Label tersimpan.");
-      } catch (e) {
-        toast("error", `Label gagal disimpan: ${(e as Error).message}`);
+        if (!schedChanged) toast("info", "Nama lampu tersimpan.");
+      } catch {
+        toast("error", "Nama lampu belum tersimpan. Coba lagi sebentar.");
         return false;
       }
     }
@@ -220,9 +195,9 @@ export default function Dashboard() {
           n++;
         }
       }
-      toast("info", `${n} jadwal sudah diperbarui dari Sheet.`);
-    } catch (e) {
-      toast("error", "Gagal memperbarui jadwal dari Sheet.");
+      toast("info", `${n} jadwal sudah diambil ulang.`);
+    } catch {
+      toast("error", "Jadwal gagal diambil ulang. Coba lagi sebentar.");
     } finally {
       setSyncing(false);
     }
@@ -233,115 +208,112 @@ export default function Dashboard() {
     window.location.href = "/login";
   }
 
-  const onCount = Object.values(live.state).filter((s) => s === "ON").length;
+  const onCount = lampsOn().length;
   const editingKey = editing ? chKey(editing.id, editing.ch) : "";
 
+  const lamps = LAMPS.map((l) => {
+    const key = chKey(l.id, l.ch);
+    return { ...l, key, label: lampName(config?.[key]?.label, l.n), sched: live.sched[key] ?? config?.[key] };
+  });
+
+  let summary = onCount === 0 ? "Semua lampu mati" : `${onCount} lampu menyala`;
+  if (status === "offline") summary = "Tidak ada sambungan. Periksa internet HP.";
+  else if (!connected) summary = "Menyambungkan ke lampu…";
+
   return (
-    <div className="shell">
-      <header className="topbar">
-        <h1>Lampu Rumah</h1>
-        <p className="summary">
-          {onCount === 0 ? "Semua lampu sedang mati" : `${onCount} lampu sedang menyala`}
-        </p>
-        {onCount > 0 && (
-          <button className={`btn big ${confirmAllOff ? "danger" : "dark"}`} onClick={allOff} disabled={!connected}>
-            {confirmAllOff ? "Yakin? Tekan sekali lagi" : "Matikan semua lampu"}
-          </button>
+    <>
+      <Page
+        title={tab === "lampu" ? undefined : "Jadwal lampu"}
+        subtitle={tab === "lampu" ? summary : "Lampu menyala dan mati sendiri pada jam ini."}
+        action={
+          tab === "lampu" && connected && onCount > 0 ? (
+            <button className={`btn all-off ${confirmAllOff ? "confirm" : ""}`} onClick={allOff}>
+              {confirmAllOff ? "Yakin? Tekan sekali lagi" : "Matikan semua"}
+            </button>
+          ) : null
+        }
+      >
+        {configError && (
+          <p className="notice">Nama dan jadwal lampu belum bisa dimuat. Lampu tetap bisa dinyalakan dan dimatikan.</p>
         )}
-      </header>
 
-      {status !== "connected" && (
-        <p className={`banner ${status === "offline" ? "err" : "warn"}`} role="status">
-          {status === "offline"
-            ? "Aplikasi tidak terhubung ke lampu. Periksa internet HP, lalu tunggu sebentar."
-            : "Sedang menghubungkan ke lampu, mohon tunggu…"}
-        </p>
-      )}
+        {tab === "lampu" ? (
+          <main className="spots">
+                  {lamps.map(({ id, ch, n, key, label, sched }) => {
+                    const isOn = live.state[key] === "ON";
+                    return (
+                      <Spot
+                        key={key}
+                        label={label}
+                        area={areaOf(label, n)}
+                        on={isOn}
+                        reachable={connected && live.online[id] === true}
+                        connected={connected}
+                        busy={!!pending[key]}
+                        failed={!!failed[key]}
+                        hours={sched?.en && sched.on !== sched.off ? `${jam(sched.on)}–${jam(sched.off)}` : ""}
+                        onPress={() => setLamp(id, ch, isOn ? "OFF" : "ON")}
+                      />
+                    );
+                  })}
+          </main>
+        ) : (
+          <main>
+                <ul className="hours">
+                  {lamps.map(({ id, ch, n, key, label, sched }) => {
+                    const active = !!sched?.en && sched.on !== sched.off;
+                    const outOfSync = !!config && connected && !schedEqual(live.sched[key], config[key]);
+                    return (
+                      <li key={key}>
+                        <button className="hour-row" onClick={() => setEditing({ id, ch })}>
+                          <img src={`/art/${areaOf(label, n)}-${active ? "nyala" : "mati"}.webp`} alt="" width={60} height={70} />
+                          <span className="hour-text">
+                            <span className="hour-name">{label}</span>
+                            <span>{active ? `Nyala ${jam(sched!.on)}–${jam(sched!.off)}` : "Tidak pakai jadwal"}</span>
+                            {outOfSync && active && <span className="hour-warn">Belum masuk ke lampu. Ubah lalu simpan lagi.</span>}
+                          </span>
+                          <span className="hour-edit">Ubah</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+            <div className="extras">
+              <button className="btn quiet" onClick={syncFromSheet} disabled={!connected || syncing}>
+                {syncing ? "Mengambil jadwal…" : "Ambil ulang jadwal"}
+              </button>
+              <button className="btn quiet" onClick={logout}>
+                Keluar
+              </button>
+            </div>
+          </main>
+        )}
+      </Page>
 
-      {configError && (
-        <p className="banner warn">
-          Nama lampu dan jadwal belum bisa dimuat. Lampu tetap bisa dinyalakan dan dimatikan.
-        </p>
-      )}
-
-      <main className="grid">
-        {NODE_IDS.map((id) => {
-          const online = live.online[id] === true;
-          const anyOn = CHANNELS.some((ch) => live.state[chKey(id, ch)] === "ON");
-          return (
-            <section key={id} className={`card ${online ? "" : "is-offline"} ${anyOn ? "has-on" : ""}`}>
-              <div className="card-head">
-                <h2>{nodeName(id)}</h2>
-                {!online && <span className="status off">Tidak terhubung</span>}
-              </div>
-
-              <div className="lamps">
-                {CHANNELS.map((ch) => {
-                  const key = chKey(id, ch);
-                  const cfg = config?.[key];
-                  const brokerSched = live.sched[key];
-                  const shown = brokerSched ?? cfg;
-                  const isOn = live.state[key] === "ON";
-                  const outOfSync = !!config && connected && !schedEqual(brokerSched, cfg);
-                  const label = cfg?.label || `Lampu ${ch}`;
-                  const hasSched = !!shown?.en && shown.on !== shown.off;
-                  const busy = !!pending[key];
-                  const canPress = online && connected && !busy;
-
-                  let stateText = isOn ? "Menyala" : "Mati";
-                  if (!online) stateText = "Tidak terhubung";
-                  else if (busy) stateText = isOn ? "Sedang mematikan…" : "Sedang menyalakan…";
-                  else if (failed[key]) stateText = "Tidak merespons";
-
-                  return (
-                    <div key={ch} className={`lamp ${isOn ? "on" : ""} ${failed[key] ? "failed" : ""}`}>
-                      <button
-                        className={`lamp-main ${busy ? "pending" : ""}`}
-                        aria-pressed={isOn}
-                        aria-label={`${label}, sekarang ${isOn ? "menyala" : "mati"}. Tekan untuk ${isOn ? "mematikan" : "menyalakan"}.`}
-                        disabled={!canPress}
-                        onClick={() => setLamp(id, ch, isOn ? "OFF" : "ON")}
-                      >
-                        <span className="bulb">
-                          <Bulb />
-                        </span>
-                        <span className="lamp-label">{label}</span>
-                        <span className="lamp-state">{stateText}</span>
-                        {online && !busy && (
-                          <span className="lamp-hint">Tekan untuk {isOn ? "mematikan" : "menyalakan"}</span>
-                        )}
-                      </button>
-                      <button className="lamp-sched" onClick={() => setEditing({ id, ch })} aria-label={`Atur jadwal ${label}`}>
-                        <ClockIcon />
-                        <span>
-                          {hasSched ? `${shown!.on} – ${shown!.off}` : "Atur jadwal"}
-                          {outOfSync && <span className="note warn"> (belum tersimpan)</span>}
-                        </span>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
-      </main>
-
-      <footer className="footer">
-        <button className="btn" onClick={syncFromSheet} disabled={!connected || syncing}>
-          {syncing ? "Memperbarui jadwal…" : "Ambil ulang jadwal dari Sheet"}
-        </button>
-        <button className="btn" onClick={logout}>
-          Keluar dari aplikasi
-        </button>
-      </footer>
+      <nav className="tabs" aria-label="Halaman">
+        {(["lampu", "jadwal"] as const).map((t) => (
+          <button
+            key={t}
+            aria-current={tab === t ? "page" : undefined}
+            onClick={() => {
+              setTab(t);
+              window.scrollTo(0, 0);
+            }}
+          >
+            <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              {t === "lampu" ? <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z" /> : <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7.5V12l3.5 2" />}
+            </svg>
+            {t === "lampu" ? "Lampu" : "Jadwal"}
+          </button>
+        ))}
+      </nav>
 
       {editing && (
         <ScheduleModal
-          title={`${nodeName(editing.id)} · ${config?.[editingKey]?.label || `Lampu ${editing.ch}`}`}
+          title={lampName(config?.[editingKey]?.label, LAMPS.find((l) => l.id === editing.id && l.ch === editing.ch)!.n)}
           initial={{
-            label: config?.[editingKey]?.label ?? "",
             ...(live.sched[editingKey] ?? config?.[editingKey] ?? { en: false, on: "18:00", off: "05:00" }),
+            label: isDefaultLabel(config?.[editingKey]?.label) ? "" : config![editingKey].label,
           }}
           sheet={config?.[editingKey]}
           canSaveSched={connected && live.online[editing.id] === true}
@@ -361,6 +333,6 @@ export default function Dashboard() {
           </div>
         ))}
       </div>
-    </div>
+    </>
   );
 }

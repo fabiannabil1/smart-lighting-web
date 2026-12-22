@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Page from "@/components/Page";
 
 const MESSAGES: Record<string, string> = {
   invalid_password: "Kata sandi salah. Coba ketik ulang dengan teliti.",
   too_many_attempts: "Terlalu banyak percobaan. Coba lagi dalam 15 menit.",
-  server_not_configured: "Server belum dikonfigurasi (DASH_PASSWORD_HASH).",
+  server_not_configured: "Aplikasi belum selesai dipasang. Hubungi yang memasang lampu.",
 };
 
 export default function LoginPage() {
@@ -32,19 +33,18 @@ export default function LoginPage() {
         router.refresh();
         return;
       }
-      setError(MESSAGES[data.error ?? ""] ?? "Login gagal.");
+      setError(MESSAGES[data.error ?? ""] ?? "Belum bisa masuk. Coba lagi.");
     } catch {
-      setError("Tidak bisa menghubungi server.");
+      setError("Tidak ada sambungan. Periksa internet HP.");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <main className="login">
+    <Page title="Lampu Kos" subtitle="Masukkan kata sandi untuk membuka.">
       <form onSubmit={submit} className="login-card">
-        <h1>Lampu Rumah</h1>
-        <p className="muted">Ketik kata sandi, lalu tekan Masuk.</p>
+        <img src="/art/gerbang-nyala.webp" alt="" width={480} height={560} />
         <label htmlFor="pw" className="field-label">
           Kata sandi
         </label>
@@ -61,10 +61,10 @@ export default function LoginPage() {
           Tampilkan kata sandi
         </label>
         {error && <p className="error">{error}</p>}
-        <button type="submit" className="btn big primary" disabled={busy || !password}>
+        <button type="submit" className="btn primary" disabled={busy || !password}>
           {busy ? "Memeriksa…" : "Masuk"}
         </button>
       </form>
-    </main>
+    </Page>
   );
 }
