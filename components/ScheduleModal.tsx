@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { jam } from "@/lib/rooms";
+import Track from "./Track";
 import { RE_TIME, schedEqual, type ChannelConfig, type Sched } from "@/lib/nodes";
 
 export interface ModalResult extends Sched {
@@ -70,6 +71,12 @@ export default function ScheduleModal({ title, initial, sheet, canSaveSched, can
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // Halaman di belakang lembar tidak ikut tergulir (Safari iPhone).
+  useEffect(() => {
+    document.documentElement.classList.add("locked");
+    return () => document.documentElement.classList.remove("locked");
+  }, []);
+
   const sched: Sched = { en, on, off };
   const sameTime = en && on === off;
   const timesValid = RE_TIME.test(on) && RE_TIME.test(off);
@@ -102,7 +109,7 @@ export default function ScheduleModal({ title, initial, sheet, canSaveSched, can
         <label className="field-label" htmlFor="label">
           Nama lampu
         </label>
-        <input id="label" value={label} maxLength={40} placeholder="Contoh: Lantai 2 tangga" onChange={(e) => setLabel(e.target.value)} />
+        <input id="label" value={label} maxLength={40} autoComplete="off" enterKeyHint="done" placeholder="Contoh: Lantai 2 tangga" onChange={(e) => setLabel(e.target.value)} />
 
         <p className="field-label">Jadwal otomatis</p>
         <div className="choice" role="radiogroup" aria-label="Jadwal otomatis">
@@ -118,6 +125,7 @@ export default function ScheduleModal({ title, initial, sheet, canSaveSched, can
           <div className="times">
             <TimeField label="Jam menyala" value={on} onChange={setOn} />
             <TimeField label="Jam mati" value={off} onChange={setOff} />
+            <Track on={on} off={off} />
           </div>
         )}
 

@@ -13,9 +13,11 @@ import {
   type Sched,
 } from "@/lib/nodes";
 import { LAMPS, areaOf, isDefaultLabel, jam, lampName } from "@/lib/rooms";
+import InstallHint from "./InstallHint";
 import Page from "./Page";
 import ScheduleModal, { type ModalResult } from "./ScheduleModal";
 import Spot from "./Spot";
+import Track from "./Track";
 
 const PENDING_TIMEOUT_MS = 5000;
 
@@ -49,7 +51,7 @@ export default function Dashboard() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [tab, setTab] = useState<"lampu" | "jadwal">("lampu");
   const [confirmAllOff, setConfirmAllOff] = useState(false);
-  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [now, setNow] = useState<Date | null>(null);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const { status, live, publish, onState } = useMqtt(cred);
@@ -87,9 +89,19 @@ export default function Dashboard() {
 
   useEffect(() => {
     const t = timers.current;
+    return () => Object.values(t).forEach(clearTimeout);
+  }, []);
+
+  // Jam untuk garis merah di halaman jadwal. Dihitung ulang saat aplikasi dibuka lagi,
+  // karena iPhone menghentikan timer selama aplikasi di latar belakang.
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    tick();
+    const t = setInterval(tick, 30_000);
+    document.addEventListener("visibilitychange", tick);
     return () => {
-      Object.values(t).forEach(clearTimeout);
-      if (confirmTimer.current) clearTimeout(confirmTimer.current);
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", tick);
     };
   }, []);
 
@@ -129,15 +141,7 @@ export default function Dashboard() {
     return out;
   }
 
-  // Dua langkah: tekan sekali untuk minta konfirmasi, tekan lagi untuk menjalankan.
   function allOff() {
-    if (!confirmAllOff) {
-      setConfirmAllOff(true);
-      if (confirmTimer.current) clearTimeout(confirmTimer.current);
-      confirmTimer.current = setTimeout(() => setConfirmAllOff(false), 5000);
-      return;
-    }
-    if (confirmTimer.current) clearTimeout(confirmTimer.current);
     setConfirmAllOff(false);
     const list = lampsOn();
     list.forEach(({ id, ch }) => void setLamp(id, ch, "OFF"));
@@ -209,6 +213,9 @@ export default function Dashboard() {
   }
 
   const onCount = lampsOn().length;
+  useEffect(() => {
+    if (onCount === 0 || !connected) setConfirmAllOff(false);
+  }, [onCount, connected]);
   const editingKey = editing ? chKey(editing.id, editing.ch) : "";
 
   const lamps = LAMPS.map((l) => {
@@ -216,19 +223,55 @@ export default function Dashboard() {
     return { ...l, key, label: lampName(config?.[key]?.label, l.n), sched: live.sched[key] ?? config?.[key] };
   });
 
-  let summary = onCount === 0 ? "Semua lampu mati" : `${onCount} lampu menyala`;
-  if (status === "offline") summary = "Tidak ada sambungan. Periksa internet HP.";
-  else if (!connected) summary = "Menyambungkan ke lampu…";
+  const reachable = lamps.filter((l) => live.online[l.id] === true).length;
+  const lost = lamps.length - reachable;
+  const canAllOff = tab === "lampu" && connected && onCount > 0;
+  const asking = canAllOff && confirmAllOff;
+
+  let title = onCount > 0 ? `${onCount} lampu menyala` : lost > 0 ? "Tidak ada yang menyala" : "Semua lampu mati";
+  let subtitle = [
+    onCount > 0 && reachable > onCount ? (lost > 0 ? `${reachable - onCount} mati` : `${reachable - onCount} lampu lainnya mati`) : "",
+    lost > 0 ? `${lost} tidak tersambung` : "",
+  ].filter(Boolean).join(", ");
+  subtitle = subtitle ? `${subtitle}.` : "Tekan saklar untuk menyalakan atau mematikan.";
+  if (status === "offline") {
+    title = "Tidak ada sambungan";
+    subtitle = "Periksa internet HP.";
+  } else if (!connected) {
+    title = "Menyambungkan…";
+    subtitle = "Sebentar, sedang menghubungi lampu.";
+  } else if (asking) {
+    title = `Matikan ${onCount} lampu?`;
+    subtitle = "Semua lampu yang menyala akan mati.";
+  }
+  if (tab === "jadwal") {
+    title = "Jadwal lampu";
+    subtitle = now ? `Garis merah: sekarang jam ${jam(now.toTimeString().slice(0, 5))}.` : "Tekan lampu untuk mengubah jamnya.";
+  }
 
   return (
     <>
       <Page
-        title={tab === "lampu" ? undefined : "Jadwal lampu"}
-        subtitle={tab === "lampu" ? summary : "Lampu menyala dan mati sendiri pada jam ini."}
+        title={title}
+        subtitle={subtitle}
+        jendela={
+          tab === "lampu"
+            ? lamps.map((l) => (!connected || live.online[l.id] !== true ? "putus" : live.state[l.key] === "ON" ? "nyala" : "mati"))
+            : undefined
+        }
         action={
-          tab === "lampu" && connected && onCount > 0 ? (
-            <button className={`btn all-off ${confirmAllOff ? "confirm" : ""}`} onClick={allOff}>
-              {confirmAllOff ? "Yakin? Tekan sekali lagi" : "Matikan semua"}
+          asking ? (
+            <div className="ask">
+              <button className="btn danger" onClick={allOff}>
+                Ya, matikan
+              </button>
+              <button className="btn light" onClick={() => setConfirmAllOff(false)}>
+                Batal
+              </button>
+            </div>
+          ) : canAllOff ? (
+            <button className="btn light all-off" onClick={() => setConfirmAllOff(true)}>
+              Matikan semua
             </button>
           ) : null
         }
@@ -238,46 +281,55 @@ export default function Dashboard() {
         )}
 
         {tab === "lampu" ? (
-          <main className="spots">
-                  {lamps.map(({ id, ch, n, key, label, sched }) => {
-                    const isOn = live.state[key] === "ON";
-                    return (
-                      <Spot
-                        key={key}
-                        label={label}
-                        area={areaOf(label, n)}
-                        on={isOn}
-                        reachable={connected && live.online[id] === true}
-                        connected={connected}
-                        busy={!!pending[key]}
-                        failed={!!failed[key]}
-                        hours={sched?.en && sched.on !== sched.off ? `${jam(sched.on)}–${jam(sched.off)}` : ""}
-                        onPress={() => setLamp(id, ch, isOn ? "OFF" : "ON")}
-                      />
-                    );
-                  })}
+          <main>
+            <div className="spots">
+              {lamps.map(({ id, ch, n, key, label, sched }) => {
+                const isOn = live.state[key] === "ON";
+                return (
+                  <Spot
+                    key={key}
+                    label={label}
+                    area={areaOf(label, n)}
+                    on={isOn}
+                    reachable={connected && live.online[id] === true}
+                    connected={connected}
+                    busy={!!pending[key]}
+                    failed={!!failed[key]}
+                    hours={sched?.en && sched.on !== sched.off ? `${jam(sched.on)}–${jam(sched.off)}` : ""}
+                    onPress={() => setLamp(id, ch, isOn ? "OFF" : "ON")}
+                  />
+                );
+              })}
+            </div>
+            <InstallHint />
           </main>
         ) : (
-          <main>
-                <ul className="hours">
-                  {lamps.map(({ id, ch, n, key, label, sched }) => {
-                    const active = !!sched?.en && sched.on !== sched.off;
-                    const outOfSync = !!config && connected && !schedEqual(live.sched[key], config[key]);
-                    return (
-                      <li key={key}>
-                        <button className="hour-row" onClick={() => setEditing({ id, ch })}>
-                          <img src={`/art/${areaOf(label, n)}-${active ? "nyala" : "mati"}.webp`} alt="" width={60} height={70} />
-                          <span className="hour-text">
-                            <span className="hour-name">{label}</span>
-                            <span>{active ? `Nyala ${jam(sched!.on)}–${jam(sched!.off)}` : "Tidak pakai jadwal"}</span>
-                            {outOfSync && active && <span className="hour-warn">Belum masuk ke lampu. Ubah lalu simpan lagi.</span>}
-                          </span>
-                          <span className="hour-edit">Ubah</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
+          <main className="narrow">
+            <div className="axis" aria-hidden="true">
+              {["12.00", "18.00", "00.00", "06.00", "12.00"].map((t, i) => (
+                <span key={i} style={{ left: `${i * 25}%` }}>{t}</span>
+              ))}
+            </div>
+            <ul className="hours">
+              {lamps.map(({ id, ch, n, key, label, sched }) => {
+                const active = !!sched?.en && sched.on !== sched.off;
+                const outOfSync = !!config && connected && !schedEqual(live.sched[key], config[key]);
+                return (
+                  <li key={key}>
+                    <button className="hour-row" onClick={() => setEditing({ id, ch })}>
+                      <img src={`/art/${areaOf(label, n)}-${active ? "nyala" : "mati"}.webp`} alt="" width={48} height={48} />
+                      <span className="hour-text">
+                        <span className="hour-name">{label}</span>
+                        <span>{active ? `${jam(sched!.on)} sampai ${jam(sched!.off)}` : "Tidak pakai jadwal"}</span>
+                        {outOfSync && active && <span className="hour-warn">Belum masuk ke lampu. Ubah lalu simpan lagi.</span>}
+                      </span>
+                      <span className="hour-edit">Ubah</span>
+                      <Track on={active ? sched!.on : undefined} off={active ? sched!.off : undefined} now={now} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
             <div className="extras">
               <button className="btn quiet" onClick={syncFromSheet} disabled={!connected || syncing}>
                 {syncing ? "Mengambil jadwal…" : "Ambil ulang jadwal"}
@@ -297,10 +349,11 @@ export default function Dashboard() {
             aria-current={tab === t ? "page" : undefined}
             onClick={() => {
               setTab(t);
+              setConfirmAllOff(false);
               window.scrollTo(0, 0);
             }}
           >
-            <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               {t === "lampu" ? <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z" /> : <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7.5V12l3.5 2" />}
             </svg>
             {t === "lampu" ? "Lampu" : "Jadwal"}

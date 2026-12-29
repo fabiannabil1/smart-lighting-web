@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-
-type Waktu = "pagi" | "siang" | "sore" | "malam";
+import House, { type Jendela, type Waktu } from "./House";
 
 function sekarang(): Waktu {
   const h = new Date().getHours();
@@ -12,30 +11,48 @@ function sekarang(): Waktu {
   return "malam";
 }
 
-/** Bingkai semua halaman: langit sesuai jam di atas, lalu konten. */
-export default function Page({ title, subtitle, action, children }: {
-  title?: string;
+// Sama dengan --sky-a di globals.css, untuk warna bilah status HP.
+const LANGIT: Record<Waktu, string> = { pagi: "#8fd0ea", siang: "#6fc1ea", sore: "#f7b267", malam: "#101a3d" };
+
+/** Bingkai semua halaman: langit sesuai jam dan rumah kos di atas, dinding cat biru di bawah. */
+export default function Page({ title, subtitle, action, jendela, children }: {
+  title: string;
   subtitle: string;
   action?: ReactNode;
+  jendela?: Jendela[];
   children: ReactNode;
 }) {
-  const [waktu, setWaktu] = useState<Waktu | null>(null);
+  const [waktu, setWaktu] = useState<Waktu>("malam");
   useEffect(() => {
-    setWaktu(sekarang());
-    const t = setInterval(() => setWaktu(sekarang()), 60_000);
-    return () => clearInterval(t);
+    const tick = () => setWaktu(sekarang());
+    tick();
+    const t = setInterval(tick, 60_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, []);
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", LANGIT[waktu]);
+    document.documentElement.style.background = LANGIT[waktu];
+  }, [waktu]);
 
   return (
-    <div className={`scene ${waktu ?? "malam"}`}>
-      <header className="sky">
+    // onTouchStart kosong: tanpa ini Safari iPhone tidak menjalankan gaya :active saat tombol ditekan.
+    <div className={`page ${waktu}`} onTouchStart={() => undefined}>
+      <header className={`head ${jendela ? "with-house" : ""}`}>
         <span className="orb" aria-hidden="true" />
-        <span className="palm" aria-hidden="true" />
-        <div className="sky-text">
-          <h1>{title ?? (waktu ? `Selamat ${waktu}` : "Lampu Kos")}</h1>
-          <p role="status">{subtitle}</p>
-          {action}
-        </div>
+        <span className="stars" aria-hidden="true" />
+        <h1>{title}</h1>
+        <p role="status">{subtitle}</p>
+        {action}
+        {jendela && (
+          <div className="yard">
+            <span className="palm" aria-hidden="true" />
+            <House jendela={jendela} waktu={waktu} />
+          </div>
+        )}
       </header>
       <div className="content">{children}</div>
     </div>

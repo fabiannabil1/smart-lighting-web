@@ -33,7 +33,8 @@ export async function gasGetConfig(opts: { fresh?: boolean } = {}): Promise<GasR
   const res = await fetch(`${url}?${qs}`, {
     redirect: "follow",
     signal: AbortSignal.timeout(TIMEOUT_MS),
-    ...(opts.fresh ? { cache: "no-store" as const } : { next: { revalidate: 60 } }),
+    // Tanpa cache Next: GAS sudah punya cache 60 detik yang dibersihkan setiap kali data disimpan.
+    cache: "no-store",
   });
   return parse(res);
 }

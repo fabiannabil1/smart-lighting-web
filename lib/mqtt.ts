@@ -75,6 +75,9 @@ function reduce(prev: LiveState, root: string, topic: string, payload: string): 
   return prev;
 }
 
+/** Lebih lama dari ini di latar belakang, sambungan lama dianggap mati. */
+const STALE_AFTER_MS = 5000;
+
 type StateListener = (key: string, value: RelayState) => void;
 
 export function useMqtt(cred: MqttCred | null) {
@@ -83,6 +86,8 @@ export function useMqtt(cred: MqttCred | null) {
   const clientRef = useRef<MqttClient | null>(null);
   const listeners = useRef(new Set<StateListener>());
   const rootRef = useRef("");
+  const inFlight = useRef(new Set<(e: Error) => void>());
+  const [epoch, setEpoch] = useState(0);
 
   useEffect(() => {
     if (!cred) return;
@@ -117,18 +122,52 @@ export function useMqtt(cred: MqttCred | null) {
       }
     });
 
+    const waiting = inFlight.current;
     return () => {
       clientRef.current = null;
       client.end(true);
+      // Perintah yang belum terkirim tidak akan pernah dibalas oleh sambungan yang ditutup.
+      waiting.forEach((fail) => fail(new Error("MQTT terputus")));
+      waiting.clear();
     };
-  }, [cred]);
+  }, [cred, epoch]);
+
+  // iPhone membekukan WebSocket saat aplikasi di latar belakang, dan sesudahnya sambungan
+  // masih mengaku hidup. Begitu dibuka lagi, sambung baru supaya status lampu pasti benar.
+  useEffect(() => {
+    let hiddenAt = 0;
+    const renew = () => setEpoch((n) => n + 1);
+    const onVisible = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
+      }
+      const stale = hiddenAt > 0 && Date.now() - hiddenAt > STALE_AFTER_MS;
+      hiddenAt = 0;
+      if (stale || !clientRef.current?.connected) renew();
+    };
+    const onPageShow = (e: PageTransitionEvent) => e.persisted && renew();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("online", renew);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("online", renew);
+    };
+  }, []);
 
   const publish = useCallback(
     (topic: string, payload: string, opts: { qos: 0 | 1; retain: boolean }) =>
       new Promise<void>((resolve, reject) => {
         const c = clientRef.current;
         if (!c || !c.connected) return reject(new Error("MQTT tidak terhubung"));
-        c.publish(`${rootRef.current}/${topic}`, payload, opts, (err) => (err ? reject(err) : resolve()));
+        inFlight.current.add(reject);
+        c.publish(`${rootRef.current}/${topic}`, payload, opts, (err) => {
+          inFlight.current.delete(reject);
+          if (err) reject(err);
+          else resolve();
+        });
       }),
     [],
   );

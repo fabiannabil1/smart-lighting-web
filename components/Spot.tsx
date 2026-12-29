@@ -12,7 +12,7 @@ interface Props {
   onPress: () => void;
 }
 
-/** Satu lampu = satu kartu yang bisa ditekan. Terang: menyala. Gelap: mati. Kerai turun: tidak tersambung. */
+/** Satu lampu = satu baris yang bisa ditekan, dengan saklar di kanan. Kerai turun: tidak tersambung. */
 export default function Spot({ label, area, on, reachable, connected, busy, failed, hours, onPress }: Props) {
   let text = on ? "Menyala" : "Mati";
   if (!connected) text = "Menunggu…";
@@ -38,6 +38,9 @@ export default function Spot({ label, area, on, reachable, connected, busy, fail
         <span className="spot-name">{label}</span>
         <span className="spot-state">{text}</span>
         {hours && <span className="spot-hours">Jam {hours}</span>}
+      </span>
+      <span className="rocker" aria-hidden="true">
+        <span />
       </span>
     </button>
   );

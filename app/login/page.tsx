@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Page from "@/components/Page";
 
@@ -12,13 +12,21 @@ const MESSAGES: Record<string, string> = {
 
 export default function LoginPage() {
   const router = useRouter();
-  const [password, setPassword] = useState("");
+  // Dibaca langsung dari isian: isi otomatis iPhone bisa terjadi sebelum halaman siap,
+  // sehingga perubahan lewat onChange tidak pernah terdengar.
+  const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const password = input.current?.value ?? "";
+    if (!password) {
+      setError("Ketik kata sandi dulu.");
+      input.current?.focus();
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -43,7 +51,7 @@ export default function LoginPage() {
 
   return (
     <Page title="Lampu Kos" subtitle="Masukkan kata sandi untuk membuka.">
-      <form onSubmit={submit} className="login-card">
+      <form onSubmit={submit} className="login">
         <img src="/art/gerbang-nyala.webp" alt="" width={480} height={560} />
         <label htmlFor="pw" className="field-label">
           Kata sandi
@@ -52,16 +60,18 @@ export default function LoginPage() {
           id="pw"
           type={show ? "text" : "password"}
           autoComplete="current-password"
+          autoCapitalize="none"
+          autoCorrect="off"
+          enterKeyHint="go"
           autoFocus
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          ref={input}
         />
         <label className="check">
           <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
           Tampilkan kata sandi
         </label>
         {error && <p className="error">{error}</p>}
-        <button type="submit" className="btn primary" disabled={busy || !password}>
+        <button type="submit" className="btn primary" disabled={busy}>
           {busy ? "Memeriksa…" : "Masuk"}
         </button>
       </form>

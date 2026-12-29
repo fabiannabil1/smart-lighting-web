@@ -1,7 +1,7 @@
 // Service worker minimal: hanya agar app bisa di-install dan aset statis Next
 // (hash di nama file) cepat dimuat. Halaman, /api/*, dan data lampu TIDAK di-cache
 // karena diproteksi login dan harus selalu segar.
-const CACHE = "lampu-static-v2";
+const CACHE = "lampu-static-v3";
 
 self.addEventListener("install", () => self.skipWaiting());
 
