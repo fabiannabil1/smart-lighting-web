@@ -50,7 +50,7 @@ export default function Dashboard() {
   const [syncing, setSyncing] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [tab, setTab] = useState<"lampu" | "jadwal">("lampu");
-  const [confirmAllOff, setConfirmAllOff] = useState(false);
+  const [confirmAll, setConfirmAll] = useState<"ON" | "OFF" | null>(null);
   const [now, setNow] = useState<Date | null>(null);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
@@ -134,18 +134,20 @@ export default function Dashboard() {
     }).catch(() => undefined);
   }
 
-  function lampsOn() {
-    const out: { id: string; ch: number }[] = [];
-    for (const id of NODE_IDS)
-      for (const ch of CHANNELS) if (live.state[chKey(id, ch)] === "ON" && live.online[id] === true) out.push({ id, ch });
-    return out;
+  /** Lampu tersambung yang masih perlu perintah `want`. Yang sedang menunggu balasan dilewati. */
+  function targets(want: "ON" | "OFF") {
+    return LAMPS.filter(({ id, ch }) => {
+      const key = chKey(id, ch);
+      if (live.online[id] !== true || pending[key]) return false;
+      return want === "ON" ? live.state[key] !== "ON" : live.state[key] === "ON";
+    });
   }
 
-  function allOff() {
-    setConfirmAllOff(false);
-    const list = lampsOn();
-    list.forEach(({ id, ch }) => void setLamp(id, ch, "OFF"));
-    if (list.length) toast("info", `Mematikan ${list.length} lampu…`);
+  function setAll(want: "ON" | "OFF") {
+    setConfirmAll(null);
+    const list = targets(want);
+    list.forEach(({ id, ch }) => void setLamp(id, ch, want));
+    if (list.length) toast("info", `${want === "ON" ? "Menghidupkan" : "Mematikan"} ${list.length} lampu…`);
   }
 
   async function saveModal(id: string, ch: number, r: ModalResult) {
@@ -212,10 +214,13 @@ export default function Dashboard() {
     window.location.href = "/login";
   }
 
-  const onCount = lampsOn().length;
+  const onCount = LAMPS.filter(({ id, ch }) => live.online[id] === true && live.state[chKey(id, ch)] === "ON").length;
+  const toTurnOn = targets("ON").length;
+  const toTurnOff = targets("OFF").length;
+  const askCount = confirmAll === "ON" ? toTurnOn : toTurnOff;
   useEffect(() => {
-    if (onCount === 0 || !connected) setConfirmAllOff(false);
-  }, [onCount, connected]);
+    if (askCount === 0 || !connected) setConfirmAll(null);
+  }, [askCount, connected]);
   const editingKey = editing ? chKey(editing.id, editing.ch) : "";
 
   const lamps = LAMPS.map((l) => {
@@ -225,8 +230,8 @@ export default function Dashboard() {
 
   const reachable = lamps.filter((l) => live.online[l.id] === true).length;
   const lost = lamps.length - reachable;
-  const canAllOff = tab === "lampu" && connected && onCount > 0;
-  const asking = canAllOff && confirmAllOff;
+  const canAll = tab === "lampu" && connected && reachable > 0;
+  const asking = canAll && askCount > 0 ? confirmAll : null;
 
   let title = onCount > 0 ? `${onCount} lampu menyala` : lost > 0 ? "Tidak ada yang menyala" : "Semua lampu mati";
   let subtitle = [
@@ -241,8 +246,9 @@ export default function Dashboard() {
     title = "Menyambungkan…";
     subtitle = "Sebentar, sedang menghubungi lampu.";
   } else if (asking) {
-    title = `Matikan ${onCount} lampu?`;
-    subtitle = "Semua lampu yang menyala akan mati.";
+    title = `${asking === "ON" ? "Hidupkan" : "Matikan"} ${askCount} lampu?`;
+    subtitle = asking === "ON" ? "Semua lampu yang mati akan menyala." : "Semua lampu yang menyala akan mati.";
+    if (lost > 0) subtitle += ` ${lost} lampu tidak tersambung dilewati.`;
   }
   if (tab === "jadwal") {
     title = "Jadwal lampu";
@@ -262,17 +268,22 @@ export default function Dashboard() {
         action={
           asking ? (
             <div className="ask">
-              <button className="btn danger" onClick={allOff}>
-                Ya, matikan
+              <button className={`btn ${asking === "ON" ? "primary" : "danger"}`} onClick={() => setAll(asking)}>
+                {asking === "ON" ? "Ya, hidupkan" : "Ya, matikan"}
               </button>
-              <button className="btn light" onClick={() => setConfirmAllOff(false)}>
+              <button className="btn light" onClick={() => setConfirmAll(null)}>
                 Batal
               </button>
             </div>
-          ) : canAllOff ? (
-            <button className="btn light all-off" onClick={() => setConfirmAllOff(true)}>
-              Matikan semua
-            </button>
+          ) : canAll ? (
+            <div className="all" role="group" aria-label="Semua lampu">
+              <button className="btn primary" disabled={toTurnOn === 0} onClick={() => setConfirmAll("ON")}>
+                Hidupkan semua
+              </button>
+              <button className="btn light" disabled={toTurnOff === 0} onClick={() => setConfirmAll("OFF")}>
+                Matikan semua
+              </button>
+            </div>
           ) : null
         }
       >
@@ -349,7 +360,7 @@ export default function Dashboard() {
             aria-current={tab === t ? "page" : undefined}
             onClick={() => {
               setTab(t);
-              setConfirmAllOff(false);
+              setConfirmAll(null);
               window.scrollTo(0, 0);
             }}
           >
