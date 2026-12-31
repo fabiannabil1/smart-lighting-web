@@ -331,7 +331,77 @@ def taman(a):
     plant(a, 398, 452, 0.86, RED)
 
 
-ROOMS = dict(selasar=selasar, balkon=balkon, tangga=tangga, teras=teras, parkir=parkir, gerbang=gerbang, jemuran=jemuran, taman=taman)
+def kardus(a, x, y, w, h, c="#c98a4a"):
+    a.rect(x, y, w, h, c, 3)
+    a.rect(x, y, w, 10, shade(c), 3)
+    a.rect(x + w / 2 - 7, y, 14, h * .5, "#f0cf94")
+
+
+def gudang(a):
+    room(a, 470, ("#f4c46c", "#d98a3c"), ("#a5633a", "#7d4526"))
+    # bohlam telanjang
+    a.glow(150, 128, 310, "#fff3bd", 1)
+    a.line([150, 0], [150, 84], 5, DARK)
+    a.rect(136, 78, 28, 26, DARK, 5)
+    a.ell(122, 98, 56, 62, "#fffdf0")
+    # rak berisi barang
+    for x in (246, 440):
+        a.rect(x, 130, 14, 344, BROWN)
+    for y in (236, 350, 456):
+        a.rect(240, y, 220, 14, DARK, 3)
+    kardus(a, 266, 160, 82, 76)
+    a.rect(362, 176, 30, 60, TEAL, 5)
+    a.rect(366, 164, 22, 14, DARK, 3)
+    a.rect(400, 190, 32, 46, RED, 5)
+    a.rect(404, 178, 24, 14, DARK, 3)
+    kardus(a, 352, 276, 82, 74, "#d99a55")
+    a.poly([[266, 304], [338, 304], [328, 350], [276, 350]], TEAL)
+    a.rect(260, 296, 84, 12, "#23695f", 4)
+    kardus(a, 266, 382, 106, 74, "#d99a55")
+    a.ell(382, 404, 52, 52, DARK)
+    a.ell(396, 418, 24, 24, "#d9c9a8")
+    # sapu
+    a.line([62, 206], [84, 420], 10, BROWN)
+    a.poly([[66, 412], [104, 408], [126, 492], [58, 498]], "#f3b64e")
+    a.line([66, 424], [106, 420], 7, RED)
+    for x0, x1 in ((78, 76), (88, 92), (97, 108)):
+        a.line([x0, 432], [x1, 490], 3, "#c98a2e")
+    # tumpukan kardus di lantai
+    kardus(a, 128, 424, 112, 92)
+    kardus(a, 144, 354, 80, 70, "#d99a55")
+
+
+def teras_atas(a):
+    """Teras lantai atas: terbuka, berpagar, atap rumah tetangga di bawahnya."""
+    sky(a, 440)
+    # atap tetangga
+    a.poly([[-20, 392], [70, 316], [190, 316], [270, 392]], "#8f3a30")
+    a.poly([[230, 392], [310, 338], [430, 338], [510, 392]], "#a5452f")
+    a.glow(372, 158, 320, "#ffe9a0", 1)
+    ground(a, 440, "#d9925a", "#a5633a")
+    a.line([0, 492], [480, 492], 3, "#b8733f")
+    for x in (60, 180, 300, 420):
+        a.line([240 + (x - 240) * .85, 440], [240 + (x - 240) * 1.15, 560], 3, "#b8733f")
+    # pagar
+    for x in range(12, W, 34):
+        a.rect(x, 340, 9, 104, CREAM)
+    a.rect(0, 326, W, 16, CREAM, 3)
+    a.rect(0, 438, W, 12, CREAM, 3)
+    # tiang lampu
+    a.rect(365, 176, 14, 296, DARK)
+    a.rect(346, 464, 52, 14, DARK, 4)
+    a.poly([[338, 104], [406, 104], [392, 176], [352, 176]], "#fffbe2")
+    a.poly([[328, 106], [416, 106], [382, 74], [362, 74]], DARK)
+    a.rect(346, 172, 52, 10, DARK, 4)
+    # kursi santai dan tanaman
+    a.poly([[150, 330], [172, 326], [204, 436], [182, 440]], TEAL)
+    a.rect(184, 424, 116, 18, TEAL, 6)
+    a.line([194, 440], [178, 510], 9, DARK)
+    a.line([286, 440], [300, 510], 9, DARK)
+    plant(a, 74, 446, 0.72, RED)
+
+
+ROOMS = {"gudang": gudang, "teras-atas": teras_atas} | dict(selasar=selasar, balkon=balkon, tangga=tangga, teras=teras, parkir=parkir, gerbang=gerbang, jemuran=jemuran, taman=taman)
 
 GRAIN = [("layer.flattenImage", {}), ("filter.noise.addNoise", {"amount": 2.2, "distribution": "gaussian", "monochromatic": True, "seed": 7})]
 NIGHT = [("layer.flattenImage", {}), ("image.adjustments.gradientMap", {"stops": [[0, "#0a1430"], [0.45, "#152449"], [0.8, "#22365f"], [1, "#38507d"]]}),

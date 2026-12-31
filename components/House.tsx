@@ -8,18 +8,19 @@ const WARNA: Record<Waktu, { wall: string; shade: string; trim: string; roof: st
   malam: { wall: "#45619a", shade: "#36507f", trim: "#7f9acb", roof: "#8a3d3c", ridge: "#6b2e33", dark: "#16244a" },
 };
 
-// Dari atas ke bawah: lantai 3 (dua jendela), lantai 2, lantai 1. Jumlahnya 14, sama dengan jumlah lampu.
+// Dari atas ke bawah: lantai 3, 2, 1. `lampu` = nomor lampu di tiap jendela, kiri ke kanan.
+// Lampu 3 (gudang) dan 4 (teras) memang ada di lantai 3; sisanya urut nomor.
 const LANTAI = [
-  { isi: 2, jarak: 44, y: 38, h: 30 },
-  { isi: 6, jarak: 50, y: 93, h: 33 },
-  { isi: 6, jarak: 50, y: 141, h: 35 },
+  { lampu: [3, 4], jarak: 44, y: 38, h: 30 },
+  { lampu: [1, 2, 5, 6, 7, 8], jarak: 50, y: 93, h: 33 },
+  { lampu: [9, 10, 11, 12, 13, 14], jarak: 50, y: 141, h: 35 },
 ];
 const TENGAH = 179;
-const JENDELA = LANTAI.flatMap(({ isi, jarak, y, h }) =>
-  Array.from({ length: isi }, (_, i) => ({ x: TENGAH + (i - (isi - 1) / 2) * jarak - 11, y, h })),
+const JENDELA = LANTAI.flatMap(({ lampu, jarak, y, h }) =>
+  lampu.map((n, i) => ({ n, x: TENGAH + (i - (lampu.length - 1) / 2) * jarak - 11, y, h })),
 );
 
-/** Rumah kos tiga lantai: satu jendela untuk satu lampu, urutannya sama dengan daftar lampu. */
+/** Rumah kos tiga lantai: satu jendela untuk satu lampu. `jendela` urut nomor lampu. */
 export default function House({ jendela, waktu }: { jendela: Jendela[]; waktu: Waktu }) {
   const c = WARNA[waktu];
   return (
@@ -46,10 +47,10 @@ export default function House({ jendela, waktu }: { jendela: Jendela[]; waktu: W
       <rect x="22" y="82" width="314" height="5" fill={c.shade} />
       <rect x="16" y="126" width="326" height="6" fill={c.trim} />
       <rect x="22" y="132" width="314" height="5" fill={c.shade} />
-      {jendela.slice(0, JENDELA.length).map((j, i) => {
-        const { x, y, h } = JENDELA[i];
+      {JENDELA.map(({ n, x, y, h }) => {
+        const j = jendela[n - 1];
         return (
-          <g key={i}>
+          <g key={n}>
             {j === "nyala" && <ellipse cx={x + 11} cy={y + 14} rx="27" ry="26" fill="url(#sinar)" />}
             <rect x={x - 2.5} y={y - 2.5} width="27" height={h + 2.5} rx="2" fill={c.trim} />
             <rect x={x} y={y} width="22" height={h} fill={j === "nyala" ? "#ffc83d" : j === "putus" ? "#b98f52" : c.dark} />
