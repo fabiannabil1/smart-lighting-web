@@ -17,7 +17,6 @@ export default function Spot({ label, area, on, reachable, connected, busy, fail
   let text = on ? "Menyala" : "Mati";
   if (!connected) text = "Menunggu…";
   else if (!reachable) text = "Tidak tersambung";
-  else if (busy) text = on ? "Mematikan…" : "Menyalakan…";
   else if (failed) text = "Gagal, tekan lagi";
 
   const lit = on && reachable;
@@ -26,7 +25,7 @@ export default function Spot({ label, area, on, reachable, connected, busy, fail
       className={`spot ${lit ? "lit" : ""} ${reachable ? "open" : ""} ${busy ? "busy" : ""} ${failed && reachable ? "failed" : ""}`}
       aria-pressed={lit}
       aria-label={`${label}: ${text}`}
-      disabled={!reachable || busy}
+      disabled={!reachable}
       onClick={onPress}
     >
       <span className="view" aria-hidden="true">
