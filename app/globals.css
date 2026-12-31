@@ -68,15 +68,16 @@ button:disabled { cursor: default; }
 .spots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 10px 16px; }
 .spot {
   display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 96px; padding: 10px 14px 10px 10px;
-  border: 0; border-radius: 12px; background: var(--plate-off); color: var(--ink); text-align: left; transition: background 0.25s;
+  border: 0; border-radius: 12px; background: var(--plate-off); color: var(--ink); text-align: left; transition: background 0.1s;
 }
 .spot.lit { background: var(--plate); }
 .view { position: relative; flex: none; width: 76px; height: 76px; border-radius: 8px; overflow: hidden; background: #152449; }
 .view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.view .light { opacity: 0; transition: opacity 0.35s; }
+.view .light { opacity: 0; transition: opacity 0.12s; }
 .spot.lit .light { opacity: 1; }
-.spot.busy .light { opacity: 0.5; animation: flicker 0.7s ease-in-out infinite alternate; }
-@keyframes flicker { from { opacity: 0.25; } to { opacity: 0.7; } }
+/* Belum dijawab lampu: saklar sudah berubah, dan baru setelah hampir sedetik ada tanda masih menunggu. */
+.spot.busy .spot-state { animation: tunggu 0.6s 0.9s ease-in-out infinite alternate; }
+@keyframes tunggu { to { opacity: 0.35; } }
 
 /* Kerai bambu: turun selama lampu tidak tersambung, lalu tergulung naik. */
 .blind { position: absolute; inset: 0; background: url(/art/kerai.webp) center bottom / 100% auto; transition: transform 0.8s cubic-bezier(0.6, 0, 0.2, 1); }
@@ -90,7 +91,7 @@ button:disabled { cursor: default; }
 .spot-hours { font-size: 0.84rem; color: var(--soft); white-space: nowrap; }
 
 /* Saklar: sisi yang tertekan lebih gelap, garis kecil adalah lampu tandanya. */
-.rocker { flex: none; width: 60px; height: 72px; padding: 6px; border-radius: 9px; background: #a9bacb; transition: background 0.2s; }
+.rocker { flex: none; width: 60px; height: 72px; padding: 6px; border-radius: 9px; background: #a9bacb; transition: background 0.1s; }
 .rocker span { position: relative; display: block; height: 100%; border-radius: 5px; overflow: hidden; background: linear-gradient(#f6f9fb 53%, #d9e2ea 53%); }
 .rocker span::after { content: ""; position: absolute; left: 14px; top: 11px; width: 20px; height: 5px; border-radius: 3px; background: #8ca0b5; }
 .spot.lit .rocker { background: #b97a00; }

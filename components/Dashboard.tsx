@@ -10,6 +10,7 @@ import {
   schedPayload,
   topics,
   type ChannelConfig,
+  type RelayState,
   type Sched,
 } from "@/lib/nodes";
 import { LAMPS, areaOf, isDefaultLabel, jam, lampName } from "@/lib/rooms";
@@ -19,9 +20,17 @@ import ScheduleModal, { type ModalResult } from "./ScheduleModal";
 import Spot from "./Spot";
 import Track from "./Track";
 
-const PENDING_TIMEOUT_MS = 5000;
+/** Selama ini lampu boleh belum menjawab. Lewat dari itu, tampilan kembali ke status aslinya. */
+const PENDING_TIMEOUT_MS = 4000;
 
 type Toast = { id: number; kind: "info" | "warn" | "error"; text: string };
+
+function without<T>(rec: Record<string, T>, k: string) {
+  if (!(k in rec)) return rec;
+  const next = { ...rec };
+  delete next[k];
+  return next;
+}
 
 async function api<T = { ok: boolean; error?: string }>(path: string, init?: RequestInit) {
   const res = await fetch(path, {
@@ -44,7 +53,8 @@ export default function Dashboard() {
   const [cred, setCred] = useState<MqttCred | null>(null);
   const [config, setConfig] = useState<Record<string, ChannelConfig> | null>(null);
   const [configError, setConfigError] = useState("");
-  const [pending, setPending] = useState<Record<string, boolean>>({});
+  // Status yang diminta tapi belum dijawab lampu. Langsung ditampilkan supaya saklar terasa tanpa jeda.
+  const [wanted, setWanted] = useState<Record<string, RelayState>>({});
   const [failed, setFailed] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<{ id: string; ch: number } | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -52,6 +62,10 @@ export default function Dashboard() {
   const [tab, setTab] = useState<"lampu" | "jadwal">("lampu");
   const [now, setNow] = useState<Date | null>(null);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  /** Permintaan terakhir per lampu, dan berapa jawaban yang masih ditunggu (satu untuk tiap ketukan). */
+  const waiting = useRef<Record<string, { want: RelayState; left: number }>>({});
+  const seen = useRef<Record<string, RelayState>>({});
+  const silent = useRef<string[]>([]);
 
   const { status, live, publish, onState } = useMqtt(cred);
   const connected = status === "connected";
@@ -72,18 +86,26 @@ export default function Dashboard() {
       .catch((e: Error) => toast("error", e.message === "unauthorized" ? "Sesi habis, silakan masuk lagi." : "Tidak bisa terhubung ke server lampu."));
   }, [toast]);
 
-  // `state` diterima -> tombol keluar dari status pending.
+  /** Berhenti menunggu satu lampu; sesudahnya yang tampil adalah status aslinya. */
+  const settle = useCallback((key: string) => {
+    clearTimeout(timers.current[key]);
+    delete timers.current[key];
+    delete waiting.current[key];
+    setWanted((w) => without(w, key));
+  }, []);
+
+  // Lampu menjawab sekali untuk tiap perintah. Kalau saklarnya diketuk berkali-kali, tunggu jawaban
+  // terakhir dulu, supaya jawaban ketukan sebelumnya tidak membuat saklarnya berkedip.
   useEffect(
     () =>
-      onState((key) => {
-        if (timers.current[key]) {
-          clearTimeout(timers.current[key]);
-          delete timers.current[key];
-        }
-        setPending((p) => (p[key] ? { ...p, [key]: false } : p));
+      onState((key, value) => {
+        seen.current[key] = value;
+        const w = waiting.current[key];
+        if (w && --w.left > 0) return;
+        if (w) settle(key);
         setFailed((f) => (f[key] ? { ...f, [key]: false } : f));
       }),
-    [onState],
+    [onState, settle],
   );
 
   useEffect(() => {
@@ -104,27 +126,34 @@ export default function Dashboard() {
     };
   }, []);
 
+  /** Status yang ditampilkan: permintaan terakhir kalau belum dijawab, selain itu status asli lampu. */
+  const shown = (key: string) => wanted[key] ?? live.state[key];
+
   // Kirim ON/OFF eksplisit (bukan TOGGLE) agar tombol selalu melakukan apa yang tertulis.
-  async function setLamp(id: string, ch: number, want: "ON" | "OFF") {
+  async function setLamp(id: string, ch: number, want: RelayState) {
     const key = chKey(id, ch);
-    if (pending[key]) return;
-    setPending((p) => ({ ...p, [key]: true }));
-    setFailed((f) => ({ ...f, [key]: false }));
+    const before = shown(key);
+    waiting.current[key] = { want, left: (waiting.current[key]?.left ?? 0) + 1 };
+    setWanted((w) => ({ ...w, [key]: want }));
+    setFailed((f) => (f[key] ? { ...f, [key]: false } : f));
+    clearTimeout(timers.current[key]);
+    timers.current[key] = setTimeout(() => {
+      settle(key);
+      if (seen.current[key] === want) return; // ada jawaban yang hilang di jalan, tapi lampunya sudah benar
+      setFailed((f) => ({ ...f, [key]: true }));
+      noAnswer(key);
+    }, PENDING_TIMEOUT_MS);
+
     try {
       await publish(topics.set(id, ch), want, { qos: 1, retain: false });
     } catch {
-      setPending((p) => ({ ...p, [key]: false }));
+      if (waiting.current[key]?.want !== want) return; // sudah ditekan lagi, atau sudah dianggap gagal
+      settle(key);
       setFailed((f) => ({ ...f, [key]: true }));
       toast("error", "Perintah tidak terkirim. Periksa internet lalu coba lagi.");
       return;
     }
-    timers.current[key] = setTimeout(() => {
-      delete timers.current[key];
-      setPending((p) => ({ ...p, [key]: false }));
-      setFailed((f) => ({ ...f, [key]: true }));
-    }, PENDING_TIMEOUT_MS);
 
-    const before = live.state[key];
     fetch("/api/log", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -133,19 +162,25 @@ export default function Dashboard() {
     }).catch(() => undefined);
   }
 
-  /** Lampu tersambung yang masih perlu perintah `want`. Yang sedang menunggu balasan dilewati. */
-  function targets(want: "ON" | "OFF") {
-    return LAMPS.filter(({ id, ch }) => {
-      const key = chKey(id, ch);
-      if (live.online[id] !== true || pending[key]) return false;
-      return want === "ON" ? live.state[key] !== "ON" : live.state[key] === "ON";
-    });
+  /** Lampu yang tidak menjawab dikumpulkan sebentar, supaya "Hidupkan semua" tidak memunculkan 14 pesan. */
+  function noAnswer(key: string) {
+    silent.current.push(key);
+    if (silent.current.length > 1) return;
+    setTimeout(() => {
+      const keys = silent.current.splice(0);
+      const lamp = LAMPS.find((l) => chKey(l.id, l.ch) === keys[0])!;
+      const who = keys.length === 1 ? lampName(config?.[keys[0]]?.label, lamp.n) : `${keys.length} lampu`;
+      toast("error", `${who} tidak menjawab, saklarnya dikembalikan.`);
+    }, 150);
   }
 
-  function setAll(want: "ON" | "OFF") {
-    const list = targets(want);
-    list.forEach(({ id, ch }) => void setLamp(id, ch, want));
-    if (list.length) toast("info", `${want === "ON" ? "Menghidupkan" : "Mematikan"} ${list.length} lampu…`);
+  /** Lampu tersambung yang masih perlu perintah `want`. */
+  function targets(want: RelayState) {
+    return LAMPS.filter(({ id, ch }) => live.online[id] === true && (shown(chKey(id, ch)) === "ON") !== (want === "ON"));
+  }
+
+  function setAll(want: RelayState) {
+    targets(want).forEach(({ id, ch }) => void setLamp(id, ch, want));
   }
 
   async function saveModal(id: string, ch: number, r: ModalResult) {
@@ -212,7 +247,7 @@ export default function Dashboard() {
     window.location.href = "/login";
   }
 
-  const onCount = LAMPS.filter(({ id, ch }) => live.online[id] === true && live.state[chKey(id, ch)] === "ON").length;
+  const onCount = LAMPS.filter(({ id, ch }) => live.online[id] === true && shown(chKey(id, ch)) === "ON").length;
   const toTurnOn = targets("ON").length;
   const toTurnOff = targets("OFF").length;
   const editingKey = editing ? chKey(editing.id, editing.ch) : "";
@@ -251,7 +286,7 @@ export default function Dashboard() {
         subtitle={subtitle}
         jendela={
           tab === "lampu"
-            ? lamps.map((l) => (!connected || live.online[l.id] !== true ? "putus" : live.state[l.key] === "ON" ? "nyala" : "mati"))
+            ? lamps.map((l) => (!connected || live.online[l.id] !== true ? "putus" : shown(l.key) === "ON" ? "nyala" : "mati"))
             : undefined
         }
         action={
@@ -275,7 +310,7 @@ export default function Dashboard() {
           <main>
             <div className="spots">
               {lamps.map(({ id, ch, n, key, label, sched }) => {
-                const isOn = live.state[key] === "ON";
+                const isOn = shown(key) === "ON";
                 return (
                   <Spot
                     key={key}
@@ -284,7 +319,7 @@ export default function Dashboard() {
                     on={isOn}
                     reachable={connected && live.online[id] === true}
                     connected={connected}
-                    busy={!!pending[key]}
+                    busy={key in wanted}
                     failed={!!failed[key]}
                     hours={sched?.en && sched.on !== sched.off ? `${jam(sched.on)}–${jam(sched.off)}` : ""}
                     onPress={() => setLamp(id, ch, isOn ? "OFF" : "ON")}
