@@ -224,7 +224,7 @@ input { width: 100%; min-height: 58px; padding: 10px 14px; border: 2px solid #6f
   .head h1 { font-size: 2.3rem; }
   .all { width: auto; }
   .all { grid-template-columns: 1fr; margin-top: 18px; }
-  .yard { margin: 90px -20px 0; border-bottom: 6px solid var(--stripe); }
+  .yard { margin: 55px -20px 0; border-bottom: 6px solid var(--stripe); }
   .palm { left: auto; right: -30px; bottom: 0; }
   .content { border-top: 0; border-left: 8px solid var(--stripe); padding: 32px; }
   .spots { max-width: 1100px; gap: 14px 16px; }

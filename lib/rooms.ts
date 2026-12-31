@@ -8,18 +8,24 @@ export function isDefaultLabel(label: string | undefined) {
   return !label || /^node\s*\d+\s*(\/|-)?\s*ch\s*\d$/i.test(label.trim());
 }
 
-export const lampName = (label: string | undefined, n: number) => (isDefaultLabel(label) ? `Lampu ${n}` : label!);
+/** Nama awal untuk lampu yang letaknya sudah pasti. Nama yang disimpan lewat "Ubah" tetap menang. */
+const NAMES: Record<number, string> = { 3: "Lantai 3 Gudang", 4: "Lantai 3 Teras" };
 
-export type Area = "selasar" | "balkon" | "tangga" | "teras" | "parkir" | "gerbang" | "jemuran" | "taman";
+export const lampName = (label: string | undefined, n: number) =>
+  isDefaultLabel(label) ? (NAMES[n] ?? `Lampu ${n}`) : label!;
+
+export type Area = "selasar" | "balkon" | "tangga" | "teras" | "parkir" | "gerbang" | "jemuran" | "taman" | "gudang" | "teras-atas";
 
 // Urutan penting: kata yang lebih khusus dicek lebih dulu.
 const WORDS: [RegExp, Area][] = [
+  [/gudang/i, "gudang"],
   [/tangga/i, "tangga"],
   [/jemur|rooftop|\batap\b|\bdak\b/i, "jemuran"],
   [/parkir|garasi|motor|mobil|carport/i, "parkir"],
   [/gerbang|pagar|jalan|masuk/i, "gerbang"],
   [/taman|kebun|halaman|samping|belakang|sumur/i, "taman"],
   [/balkon/i, "balkon"],
+  [/(lantai|lt)\.?\s*[2-9].*teras|teras.*(lantai|lt)\.?\s*[2-9]/i, "teras-atas"],
   [/teras|depan/i, "teras"],
   [/selasar|lorong|koridor/i, "selasar"],
 ];
