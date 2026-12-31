@@ -8,32 +8,46 @@ const WARNA: Record<Waktu, { wall: string; shade: string; trim: string; roof: st
   malam: { wall: "#45619a", shade: "#36507f", trim: "#7f9acb", roof: "#8a3d3c", ridge: "#6b2e33", dark: "#16244a" },
 };
 
-const BAY = 43;
-const X0 = 28;
+// Dari atas ke bawah: lantai 3 (dua jendela), lantai 2, lantai 1. Jumlahnya 14, sama dengan jumlah lampu.
+const LANTAI = [
+  { isi: 2, jarak: 44, y: 38, h: 30 },
+  { isi: 6, jarak: 50, y: 93, h: 33 },
+  { isi: 6, jarak: 50, y: 141, h: 35 },
+];
+const TENGAH = 179;
+const JENDELA = LANTAI.flatMap(({ isi, jarak, y, h }) =>
+  Array.from({ length: isi }, (_, i) => ({ x: TENGAH + (i - (isi - 1) / 2) * jarak - 11, y, h })),
+);
 
-/** Rumah kos dua lantai: satu jendela untuk satu lampu, urutannya sama dengan daftar lampu. */
+/** Rumah kos tiga lantai: satu jendela untuk satu lampu, urutannya sama dengan daftar lampu. */
 export default function House({ jendela, waktu }: { jendela: Jendela[]; waktu: Waktu }) {
   const c = WARNA[waktu];
   return (
-    <svg className="house" viewBox="0 0 358 134" aria-hidden="true">
+    <svg className="house" viewBox="0 0 358 176" aria-hidden="true">
       <defs>
         <radialGradient id="sinar">
           <stop offset="0" stopColor="#ffd76a" stopOpacity="0.85" />
           <stop offset="1" stopColor="#ffd76a" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <path d="M8 40 36 8H322L350 40Z" fill={c.roof} />
-      <path d="M17.6 29H340.4M27.2 18H330.8" stroke={c.ridge} strokeWidth="2" fill="none" />
-      <rect x="32" y="4" width="294" height="6" rx="3" fill={c.ridge} />
-      <rect x="22" y="40" width="314" height="94" fill={c.wall} />
-      <rect x="22" y="40" width="314" height="5" fill={c.shade} />
-      <rect x="16" y="84" width="326" height="6" fill={c.trim} />
-      <rect x="22" y="90" width="314" height="5" fill={c.shade} />
-      {jendela.map((j, i) => {
-        const atas = i < 7;
-        const x = X0 + (i % 7) * BAY + 11;
-        const y = atas ? 51 : 99;
-        const h = atas ? 33 : 35;
+      {/* Atap lantai 2 */}
+      <path d="M8 82 36 50H322L350 82Z" fill={c.roof} />
+      <path d="M17.6 71H340.4M27.2 60H330.8" stroke={c.ridge} strokeWidth="2" fill="none" />
+      <rect x="32" y="46" width="294" height="6" rx="3" fill={c.ridge} />
+      {/* Lantai 3 */}
+      <rect x="125" y="26" width="108" height="56" fill={c.wall} />
+      <rect x="125" y="26" width="108" height="5" fill={c.shade} />
+      <rect x="120" y="74" width="118" height="5" rx="1" fill={c.trim} />
+      <path d="M111 27 130 6H228L247 27Z" fill={c.roof} />
+      <path d="M120 17H238" stroke={c.ridge} strokeWidth="2" fill="none" />
+      <rect x="126" y="2" width="106" height="6" rx="3" fill={c.ridge} />
+      {/* Lantai 1 dan 2 */}
+      <rect x="22" y="82" width="314" height="94" fill={c.wall} />
+      <rect x="22" y="82" width="314" height="5" fill={c.shade} />
+      <rect x="16" y="126" width="326" height="6" fill={c.trim} />
+      <rect x="22" y="132" width="314" height="5" fill={c.shade} />
+      {jendela.slice(0, JENDELA.length).map((j, i) => {
+        const { x, y, h } = JENDELA[i];
         return (
           <g key={i}>
             {j === "nyala" && <ellipse cx={x + 11} cy={y + 14} rx="27" ry="26" fill="url(#sinar)" />}
@@ -48,8 +62,8 @@ export default function House({ jendela, waktu }: { jendela: Jendela[]; waktu: W
           </g>
         );
       })}
-      <path d={Array.from({ length: 53 }, (_, i) => `M${23 + i * 6} 73V84`).join("")} stroke={c.trim} strokeWidth="1.6" />
-      <rect x="20" y="71" width="318" height="3" rx="1.5" fill={c.trim} />
+      <path d={Array.from({ length: 53 }, (_, i) => `M${23 + i * 6} 115V126`).join("")} stroke={c.trim} strokeWidth="1.6" />
+      <rect x="20" y="113" width="318" height="3" rx="1.5" fill={c.trim} />
     </svg>
   );
 }
